@@ -253,7 +253,7 @@ function symmetryPruning(depthLimit: number) {
     return code ? code-1 : depthLimit+1;
   };
 }
-const phaseBound = symmetryPruning(8);
+const phaseBound = symmetryPruning(9);
 const cs = distances(cp,sp,10), es = distances(ep,sp,10);
 const suffixBound = (c: number,e: number,s: number) => Math.max(cs[c*24+s],es[e*24+s]);
 const indexTwo = turns.map(m => phaseTwo.indexOf(m));
@@ -274,7 +274,7 @@ function simplify(moves: number[]) {
 
 // Give every cube a fallback and a first improvement pass before spending
 // the remaining shared work on the cubes with longer solutions.
-let batchWork = 11_500_000;
+let batchWork = 44_000_000;
 
 // When the remaining prefix equals the exact subgroup distance, only
 // descending moves can work. Shallow coordinates recur across all cubes.
@@ -419,11 +419,11 @@ function prepare(stickers: string) {
     return false;
   }
   let length = 0;
-  function search(max: number, tail: number, work: number, goal: number, perView = work, min = 0) {
+  function search(max: number, tail: number, work: number, goal: number, perView = work, min = 0, minTail = 0) {
     target = goal;
     budget = work;
     levels: for (length = min; length <= max && length <= limit; length++) {
-      for (preLength = 0; preLength <= Math.min(tail,Math.max(0,length-7)); preLength++) {
+      for (preLength = minTail; preLength <= Math.min(tail,Math.max(0,length-7)); preLength++) {
         for (view = 0; view < views.length; view++) {
           const reserve = Math.max(0,budget-perView);
           budget -= reserve;
@@ -443,7 +443,7 @@ function prepare(stickers: string) {
       return best;
     },
     improve() {
-      const work = Math.min(900_000,batchWork);
+      const work = Math.min(1_100_000,batchWork);
       if (work > 0) {
         limit = Math.min(17,best.length-1);
         search(16,3,work,17);
@@ -454,13 +454,16 @@ function prepare(stickers: string) {
       if (batchWork <= 0) return best;
       if (stage === 0 && best.length > 18) {
         limit = Math.min(22,best.length-1);
-        search(15,4,Math.min(420_000,batchWork),18,25_000);
+        search(15,4,Math.min(700_000,batchWork),18,45_000);
       } else if (stage === 1 && best.length > 17) {
         limit = 17;
-        search(16,4,Math.min(1_900_000,batchWork),16,225_000,12);
-      } else if (stage === 2 && best.length === 17) {
+        search(16,4,Math.min(4_600_000,batchWork),17,580_000,12);
+      } else if (stage === 2 && best.length > 17) {
+        limit = 17;
+        search(16,6,Math.min(3_800_000,batchWork),17,105_000,11,2);
+      } else if (stage === 3 && best.length === 17) {
         limit = 16;
-        search(13,3,Math.min(160_000,batchWork),16,60_000,10);
+        search(15,4,Math.min(600_000,batchWork),16,90_000,10);
       }
       return best;
     },
@@ -482,7 +485,7 @@ const ranked = jobs.map(([id,job]) => {
   return { id, job, length: result.length };
 });
 ranked.sort((a,b) => b.length-a.length);
-for (const stage of [0,1,2]) {
+for (const stage of [0,1,2,3]) {
   for (const item of ranked) {
     const answer = item.job.refine(stage);
     if (answer.length < item.length) write(item.id,answer);
