@@ -413,7 +413,9 @@ function prepare(stickers: string) {
   };
 }
 
-const input = '/input', output = '/output';
+// The official process driver supplies its mounts as paths instead.
+const input = process.env.MAKEFUN_INPUT_DIR ?? '/input';
+const output = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const jobs = readdirSync(input).sort().map(id => [id, prepare(readFileSync(`${input}/${id}/cube.txt`,'utf8').trim())] as const);
 function write(id: string, result: number[]) {
   mkdirSync(`${output}/${id}`, { recursive: true });
