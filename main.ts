@@ -224,8 +224,8 @@ function symmetryPruning(depthLimit: number) {
     const dest = encoded>>4;
     return dest*2187+stabilizers[dest][twists[encoded&15][t]];
   }
-  // Zero is unvisited. Only layers that will be expanded enter the queue.
-  const table = new Uint8Array(reps.length*2187);
+  // Two exact distances per byte. Zero denotes an unvisited coordinate.
+  const table = new Uint8Array((reps.length*2187+1)>>1);
   table[0] = 1;
   let queue = new Uint32Array(65536), read = 0, end = 1;
   for (let depth = 1; depth <= depthLimit; depth++) {
@@ -234,8 +234,9 @@ function symmetryPruning(depthLimit: number) {
       const id = queue[read], i = Math.floor(id/2187), t = id%2187;
       for (let m = 0; m < 18; m++) {
         const j = index(moves[i*18+m],twist[t*18+m]);
-        if (table[j]) continue;
-        table[j] = depth+1;
+        const slot = j>>1, shift = (j&1)<<2;
+        if ((table[slot]>>shift)&15) continue;
+        table[slot] |= (depth+1)<<shift;
         if (depth === depthLimit) continue;
         if (end === queue.length) {
           const larger = new Uint32Array(queue.length*2);
@@ -247,7 +248,8 @@ function symmetryPruning(depthLimit: number) {
     }
   }
   return (t: number,f: number,s: number) => {
-    const code = table[index(orbit[s*2048+f], t)];
+    const j = index(orbit[s*2048+f], t);
+    const code = (table[j>>1]>>((j&1)<<2)) & 15;
     return code ? code-1 : depthLimit+1;
   };
 }
@@ -272,7 +274,30 @@ function simplify(moves: number[]) {
 
 // Give every cube a fallback and a first improvement pass before spending
 // the remaining shared work on the cubes with longer solutions.
-let batchWork = 9_500_000;
+let batchWork = 11_500_000;
+
+// When the remaining prefix equals the exact subgroup distance, only
+// descending moves can work. Shallow coordinates recur across all cubes.
+const descentKeys = new Uint32Array(1<<18);
+const descentMasks = new Uint32Array(1<<18);
+const permitted = nextTurns.map(moves => moves.reduce((bits,m) => bits | 1<<m,0));
+const subgroupTurns = phaseTwo.reduce((bits,m) => bits | 1<<m,0);
+
+function descent(t: number,f: number,s: number,left: number) {
+  const key = ((t*2048+f)*495+s)>>>0;
+  const slot = (Math.imul(key ^ (key>>>16),0x2c1b3c6d) >>> 14)&0x3ffff;
+  if (descentKeys[slot] === key) return descentMasks[slot];
+  let bits = 0;
+  t *= 18;
+  f *= 18;
+  s *= 18;
+  for (const m of turns) {
+    if (phaseBound(twist[t+m],flip[f+m],slice[s+m]) < left) bits |= 1<<m;
+  }
+  descentKeys[slot] = key;
+  descentMasks[slot] = bits;
+  return bits;
+}
 
 function prepare(stickers: string) {
   const views: Cube[] = [];
@@ -335,11 +360,26 @@ function prepare(stickers: string) {
     }
     return false;
   }
-  function prefix(t: number,f: number,s: number,left: number,last: number): boolean {
+  function prefix(t: number,f: number,s: number,left: number,last: number,bound: number): boolean {
     if (--budget <= 0) return true;
     if (left === 0) return finish();
     const depth = prefixLength-left;
     const remaining = left-1;
+    if (left <= 5 && bound === left) {
+      let choices = descent(t,f,s,left)&permitted[last];
+      if (left === 1) choices &= ~subgroupTurns;
+      t *= 18;
+      f *= 18;
+      s *= 18;
+      while (choices) {
+        const m = 31 - Math.clz32(choices & -choices);
+        choices &= choices-1;
+        if (valid > depth) valid = depth;
+        path[depth] = m;
+        if (prefix(twist[t+m],flip[f+m],slice[s+m],remaining,face[m],remaining)) return true;
+      }
+      return false;
+    }
     t *= 18;
     f *= 18;
     s *= 18;
@@ -355,7 +395,7 @@ function prepare(stickers: string) {
       }
       if (valid > depth) valid = depth;
       path[depth] = m;
-      if (prefix(tt,ff,ss,remaining,face[m])) return true;
+      if (prefix(tt,ff,ss,remaining,face[m],lower)) return true;
     }
     return false;
   }
@@ -365,10 +405,11 @@ function prepare(stickers: string) {
       prefixLength = length-preLength;
       const s = maskRank[maskOf(cube[1])];
       const t = orientation(cube[0],3), f = orientation(cube[1],2);
-      if (phaseBound(t,f,s) > prefixLength) return false;
+      const lower = phaseBound(t,f,s);
+      if (lower > prefixLength) return false;
       states[0] = cube;
       valid = 0;
-      return prefix(t,f,s,prefixLength,6);
+      return prefix(t,f,s,prefixLength,6,lower);
     }
     for (const m of nextTurns[last]) {
       if (depth+1 === preLength && indexTwo[m]>=0) continue;
@@ -378,10 +419,10 @@ function prepare(stickers: string) {
     return false;
   }
   let length = 0;
-  function search(max: number, tail: number, work: number, goal: number, perView = work) {
+  function search(max: number, tail: number, work: number, goal: number, perView = work, min = 0) {
     target = goal;
     budget = work;
-    levels: for (length = 0; length <= max && length <= limit; length++) {
+    levels: for (length = min; length <= max && length <= limit; length++) {
       for (preLength = 0; preLength <= Math.min(tail,Math.max(0,length-7)); preLength++) {
         for (view = 0; view < views.length; view++) {
           const reserve = Math.max(0,budget-perView);
@@ -405,15 +446,21 @@ function prepare(stickers: string) {
       const work = Math.min(900_000,batchWork);
       if (work > 0) {
         limit = Math.min(17,best.length-1);
-        search(16,3,work,16);
+        search(16,3,work,17);
       }
       return best;
     },
-    refine() {
-      const work = Math.min(560_000,batchWork);
-      if (best.length > 17 && work > 0) {
-        limit = Math.min(20,best.length-1);
-        search(15,4,work,17,14_000);
+    refine(stage: number) {
+      if (batchWork <= 0) return best;
+      if (stage === 0 && best.length > 18) {
+        limit = Math.min(22,best.length-1);
+        search(15,4,Math.min(420_000,batchWork),18,25_000);
+      } else if (stage === 1 && best.length > 17) {
+        limit = 17;
+        search(16,4,Math.min(1_900_000,batchWork),16,225_000,12);
+      } else if (stage === 2 && best.length === 17) {
+        limit = 16;
+        search(13,3,Math.min(160_000,batchWork),16,60_000,10);
       }
       return best;
     },
@@ -435,4 +482,11 @@ const ranked = jobs.map(([id,job]) => {
   return { id, job, length: result.length };
 });
 ranked.sort((a,b) => b.length-a.length);
-for (const {id,job} of ranked) write(id,job.refine());
+for (const stage of [0,1,2]) {
+  for (const item of ranked) {
+    const answer = item.job.refine(stage);
+    if (answer.length < item.length) write(item.id,answer);
+    item.length = answer.length;
+  }
+  ranked.sort((a,b) => b.length-a.length);
+}
