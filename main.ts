@@ -32,11 +32,17 @@ function decode(stickers: string): Cube {
   return [read(corners), read(edges)];
 }
 
-function multiply(a: Cube, b: Cube): Cube {
-  return [3, 2].map((size, k) => b[k].map(v => {
-    const w = a[k][Math.floor(v / size)];
-    return w - w % size + (w + v) % size;
-  })) as Cube;
+const emptyCube = (): Cube => [new Array(8).fill(0),new Array(12).fill(0)];
+function multiply(a: Cube, b: Cube, out = emptyCube()): Cube {
+  for (let i = 0; i < 8; i++) {
+    const v = b[0][i], w = a[0][Math.floor(v/3)];
+    out[0][i] = w - w%3 + (w+v)%3;
+  }
+  for (let i = 0; i < 12; i++) {
+    const v = b[1][i], w = a[1][v>>1];
+    out[1][i] = w ^ (v&1);
+  }
+  return out;
 }
 
 function invert(cube: Cube): Cube {
@@ -92,12 +98,12 @@ function orientations(code: number, base: number, size: number) {
   out[size-1] = (base - sum % base) % base;
   return out;
 }
-function rankPermutation(p: number[]) {
+function rankPermutation(p: number[], start = 0, end = p.length) {
   let rank = 0;
-  for (let i = 0; i < p.length; i++) {
+  for (let i = start; i < end; i++) {
     let digit = 0;
-    for (let j = i+1; j < p.length; j++) if (p[j] < p[i]) digit++;
-    rank = rank * (p.length - i) + digit;
+    for (let j = i+1; j < end; j++) if (p[j] < p[i]) digit++;
+    rank = rank * (end - i) + digit;
   }
   return rank;
 }
@@ -281,7 +287,8 @@ function prepare(stickers: string) {
   let prefixLength = 0;
   let view = 0;
   let target = 0;
-  const states: Cube[] = [];
+  const states = range(path.length).map(emptyCube);
+  const preStates = range(pre.length).map(emptyCube);
   let valid = 0;
 
   function suffix(c: number,e: number,s: number,left: number,depth: number,last: number): number {
@@ -298,11 +305,11 @@ function prepare(stickers: string) {
     return -1;
   }
   function finish() {
-    for (; valid < prefixLength; valid++) states[valid+1] = multiply(states[valid],moveCube[path[valid]]);
+    for (; valid < prefixLength; valid++) multiply(states[valid],moveCube[path[valid]],states[valid+1]);
     const cube = states[prefixLength];
-    const c = rankPermutation(cube[0].map(v => Math.floor(v/3)));
-    const e = rankPermutation(cube[1].slice(0,8).map(v => v>>1));
-    const s = rankPermutation(cube[1].slice(8).map(v => v>>1));
+    const c = rankPermutation(cube[0]);
+    const e = rankPermutation(cube[1],0,8);
+    const s = rankPermutation(cube[1],8);
     const upper = Math.min(18, limit-prefixLength-preLength);
     for (let n = suffixBound(c,e,s); n <= upper && budget > 0; n++) {
       const end = suffix(c,e,s,n,prefixLength,prefixLength ? face[path[prefixLength-1]] : 6);
@@ -362,7 +369,7 @@ function prepare(stickers: string) {
     for (const m of nextTurns[last]) {
       if (depth+1 === preLength && indexTwo[m]>=0) continue;
       pre[depth] = m;
-      if (visit(multiply(moveCube[m],cube),depth+1,face[m])) return true;
+      if (visit(multiply(moveCube[m],cube,preStates[depth]),depth+1,face[m])) return true;
     }
     return false;
   }
