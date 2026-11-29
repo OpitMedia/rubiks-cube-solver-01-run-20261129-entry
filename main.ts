@@ -253,7 +253,7 @@ function symmetryPruning(depthLimit: number) {
     return code ? code-1 : depthLimit+1;
   };
 }
-const phaseBound = symmetryPruning(9);
+const phaseBound = symmetryPruning(8);
 const cs = distances(cp,sp,10), es = distances(ep,sp,10);
 const suffixBound = (c: number,e: number,s: number) => Math.max(cs[c*24+s],es[e*24+s]);
 const indexTwo = turns.map(m => phaseTwo.indexOf(m));
@@ -274,7 +274,7 @@ function simplify(moves: number[]) {
 
 // Give every cube a fallback and a first improvement pass before spending
 // the remaining shared work on the cubes with longer solutions.
-let batchWork = 44_000_000;
+let batchWork = 52_000_000;
 
 // When the remaining prefix equals the exact subgroup distance, only
 // descending moves can work. Shallow coordinates recur across all cubes.
@@ -457,11 +457,14 @@ function prepare(stickers: string) {
         search(15,4,Math.min(700_000,batchWork),18,45_000);
       } else if (stage === 1 && best.length > 17) {
         limit = 17;
-        search(16,4,Math.min(4_600_000,batchWork),17,580_000,12);
+        search(16,4,Math.min(4_600_000,batchWork),16,580_000,12);
       } else if (stage === 2 && best.length > 17) {
         limit = 17;
         search(16,6,Math.min(3_800_000,batchWork),17,105_000,11,2);
-      } else if (stage === 3 && best.length === 17) {
+      } else if (stage === 3 && best.length > 17) {
+        limit = 17;
+        search(17,6,Math.min(5_000_000,batchWork),16,230_000,13,1);
+      } else if (stage === 4 && best.length === 17) {
         limit = 16;
         search(15,4,Math.min(600_000,batchWork),16,90_000,10);
       }
@@ -485,7 +488,7 @@ const ranked = jobs.map(([id,job]) => {
   return { id, job, length: result.length };
 });
 ranked.sort((a,b) => b.length-a.length);
-for (const stage of [0,1,2,3]) {
+for (const stage of [0,1,2,3,4]) {
   for (const item of ranked) {
     const answer = item.job.refine(stage);
     if (answer.length < item.length) write(item.id,answer);
