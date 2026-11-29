@@ -270,6 +270,10 @@ function simplify(moves: number[]) {
   return out;
 }
 
+// Give every cube a fallback and a first improvement pass before spending
+// the remaining shared work on the cubes with longer solutions.
+let batchWork = 9_500_000;
+
 function prepare(stickers: string) {
   const views: Cube[] = [];
   for (let i = 0; i < 3; i++) {
@@ -377,17 +381,18 @@ function prepare(stickers: string) {
   function search(max: number, tail: number, work: number, goal: number, perView = work) {
     target = goal;
     budget = work;
-    for (length = 0; length <= max && length <= limit; length++) {
+    levels: for (length = 0; length <= max && length <= limit; length++) {
       for (preLength = 0; preLength <= Math.min(tail,Math.max(0,length-7)); preLength++) {
         for (view = 0; view < views.length; view++) {
           const reserve = Math.max(0,budget-perView);
           budget -= reserve;
           visit(views[view],0,6);
           budget += reserve;
-          if (budget <= 0 || found && best.length <= goal) return;
+          if (budget <= 0 || found && best.length <= goal) break levels;
         }
       }
     }
+    batchWork -= work - Math.max(0,budget);
   }
   return {
     fallback() {
@@ -397,16 +402,18 @@ function prepare(stickers: string) {
       return best;
     },
     improve() {
-      const fallback = limit;
-      limit = Math.min(17,limit);
-      search(16,3,900_000,16);
-      if (best.length > 17) {
-        limit = Math.min(20,best.length-1);
-        search(15,4,560_000,17,14_000);
+      const work = Math.min(900_000,batchWork);
+      if (work > 0) {
+        limit = Math.min(17,best.length-1);
+        search(16,3,work,16);
       }
-      if (best.length-1 === fallback && fallback > 20) {
-        limit = fallback;
-        search(14,2,85_000,20);
+      return best;
+    },
+    refine() {
+      const work = Math.min(560_000,batchWork);
+      if (best.length > 17 && work > 0) {
+        limit = Math.min(20,best.length-1);
+        search(15,4,work,17,14_000);
       }
       return best;
     },
@@ -422,4 +429,10 @@ function write(id: string, result: number[]) {
   writeFileSync(`${output}/${id}/solution.txt`, result.map(m => faces[face[m]]+['','2',"'"][m%3]).join(' ')+'\n');
 }
 for (const [id, job] of jobs) write(id, job.fallback());
-for (const [id, job] of jobs) write(id, job.improve());
+const ranked = jobs.map(([id,job]) => {
+  const result = job.improve();
+  write(id,result);
+  return { id, job, length: result.length };
+});
+ranked.sort((a,b) => b.length-a.length);
+for (const {id,job} of ranked) write(id,job.refine());
