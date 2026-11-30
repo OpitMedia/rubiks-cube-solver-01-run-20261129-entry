@@ -282,6 +282,7 @@ const descentKeys = new Uint32Array(1<<18);
 const descentMasks = new Uint32Array(1<<18);
 const permitted = nextTurns.map(moves => moves.reduce((bits,m) => bits | 1<<m,0));
 const subgroupTurns = phaseTwo.reduce((bits,m) => bits | 1<<m,0);
+const firstQuarters = turns.reduce((bits,m) => bits | (m%3 === 0 ? 1<<m : 0),0);
 
 function descent(t: number,f: number,s: number,left: number) {
   const key = ((t*2048+f)*495+s)>>>0;
@@ -333,9 +334,7 @@ function prepare(stickers: string) {
     }
     return -1;
   }
-  function finish() {
-    for (; valid < prefixLength; valid++) multiply(states[valid],moveCube[path[valid]],states[valid+1]);
-    const cube = states[prefixLength];
+  function finishGroup(cube: Cube) {
     const c = rankPermutation(cube[0]);
     const e = rankPermutation(cube[1],0,8);
     const s = rankPermutation(cube[1],8);
@@ -360,6 +359,30 @@ function prepare(stickers: string) {
     }
     return false;
   }
+  function finish() {
+    for (; valid < prefixLength; valid++) multiply(states[valid],moveCube[path[valid]],states[valid+1]);
+    const base = states[prefixLength];
+    const first = pre[preLength-1], last = path[prefixLength-1];
+    // Both quarter-turn powers at a phase boundary give the same phase-one
+    // coordinate. Their difference is a half turn inside G1; try its effect
+    // on the full subgroup state without traversing phase one a second time.
+    for (let swapPre = 0; swapPre <= +(preLength > 0); swapPre++) {
+      const left = swapPre ? multiply(moveCube[first+1],base) : base;
+      if (swapPre) pre[preLength-1] = first+2;
+      for (let swapPath = 0; swapPath <= +(prefixLength > 0); swapPath++) {
+        const cube = swapPath ? multiply(left,moveCube[last+1]) : left;
+        if (swapPath) path[prefixLength-1] = last+2;
+        const done = finishGroup(cube);
+        if (swapPath) path[prefixLength-1] = last;
+        if (done || budget <= 0) {
+          if (swapPre) pre[preLength-1] = first;
+          return true;
+        }
+      }
+      if (swapPre) pre[preLength-1] = first;
+    }
+    return false;
+  }
   function prefix(t: number,f: number,s: number,left: number,last: number,bound: number): boolean {
     if (--budget <= 0) return true;
     if (left === 0) return finish();
@@ -367,7 +390,7 @@ function prepare(stickers: string) {
     const remaining = left-1;
     if (left <= 5 && bound === left) {
       let choices = descent(t,f,s,left)&permitted[last];
-      if (left === 1) choices &= ~subgroupTurns;
+      if (left === 1) choices &= firstQuarters & ~subgroupTurns;
       t *= 18;
       f *= 18;
       s *= 18;
@@ -386,7 +409,7 @@ function prepare(stickers: string) {
     let skipFace = -1;
     for (const m of nextTurns[last]) {
       if (face[m] === skipFace) continue;
-      if (left === 1 && indexTwo[m]>=0) continue;
+      if (left === 1 && (indexTwo[m]>=0 || m%3 !== 0)) continue;
       const tt = twist[t+m], ss = slice[s+m], ff = flip[f+m];
       const lower = phaseBound(tt,ff,ss);
       if (lower > remaining) {
@@ -412,7 +435,7 @@ function prepare(stickers: string) {
       return prefix(t,f,s,prefixLength,6,lower);
     }
     for (const m of nextTurns[last]) {
-      if (depth+1 === preLength && indexTwo[m]>=0) continue;
+      if (depth+1 === preLength && (indexTwo[m]>=0 || m%3 !== 0)) continue;
       pre[depth] = m;
       if (visit(multiply(moveCube[m],cube,preStates[depth]),depth+1,face[m])) return true;
     }
