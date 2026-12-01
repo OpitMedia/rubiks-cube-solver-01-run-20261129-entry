@@ -1,1 +1,1 @@
-import{readFileSync as a}from"node:fs";import{brotliDecompressSync as b}from"node:zlib";await import("data:text/javascript;base64,"+b(a(new URL("./solver.br",import.meta.url))).toString("base64"));
+import{readFileSync as r}from'node:fs';import{brotliDecompressSync as d}from'node:zlib';await import(`data:text/javascript;base64,${d(r(new URL('solver.br',import.meta.url))).toString('base64')}`)
